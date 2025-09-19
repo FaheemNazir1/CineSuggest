@@ -1,0 +1,43 @@
+Build a modern, cinematic, and responsive website using the MERN stack (MongoDB, Express, React, Node.js) for a Movie Recommendation System. The website should include both Indian and International movies.
+Key features:
+
+Landing Page – Dark theme (Netflix-style), hero banner with tagline ‘Discover Indian & International Movies You’ll Love’, and a movie search bar.
+Movie Recommendations – Show personalized recommendations based on a user’s previously watched movies. Include separate sections for Indian and International films. Use grid or carousel layout with posters, title, rating, genre, and year.
+Movie Details Page – Show a large poster, synopsis, trailer (YouTube embed), cast, IMDb rating, reviews, and streaming availability (e.g., Netflix, Hotstar, Prime).
+User Features – Login/Signup, profile page, track watch history, save favorites, and AI-driven recommendations stored in MongoDB.
+Reviews & Ratings – Users can rate and write reviews. Show average rating + latest reviews per movie.
+Filters & Sorting – Filter movies by Indian/International, genre, language, release year, and rating. Sort by popularity or newest.
+Design – Built with React + TailwindCSS, animations with Framer Motion, mobile responsive, smooth hover effects, clean and modern UI.
+Navigation – Navbar with logo, Home, Categories, Recommendations, Reviews, About. Footer with social icons and copyright. . The site should be visually en Movie Card Behavior:
+Instead of "Play" and "+" buttons on each movie card, display only:
+Like Button
+Dislike Button
+Add to Watched/Profile Button
+🎯 Movie Detail Page:
+Clicking on any movie should open a detailed page showing:
+Movie Title
+Description
+Release Date
+Genre
+Poster Image
+Rating
+A section where the logged-in user can write and submit a review about the movie.
+🎯 Review & History Management:
+After submitting a review, it should be stored in the user’s profile.
+The user profile should display:
+List of watched movies
+Review history (movie title + review text + date)
+List of movies marked to watch later.
+🎯 Signup & Login Flow:
+Signup and login should be simple forms (Username, Email, Password).
+Do NOT implement any verification (no email confirmation).
+Upon signup, the user is automatically logged in.
+Upon login, display a "Profile" button in the header.
+The Profile button leads to the user’s profile page showing their personal data and history.
+🎯 Watch Later Feature:
+Users can mark any movie as "Watch Later".
+These movies are saved in their profile under a "Watch Later" section. UI should reflect real-time updates (e.g., showing the movie in watched list immediately after clicking "Add to Watched"). View All Trending Now
+View All Popular Movies
+View All Indian Cinema
+View All International Movies
+View All Coming Soon Movies using this tmdp api key 1e19104e8cd50becd00df77697e80e8e
