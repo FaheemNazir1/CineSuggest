@@ -19,7 +19,20 @@ export default function CategoryPage() {
     setCurrentPage(1);
   }, [category]);
 
+  const genreMap: Record<string, string> = {
+    "28": "Action Movies",
+    "35": "Comedy Movies",
+    "18": "Drama Movies",
+    "878": "Sci-Fi Movies",
+    "27": "Horror Movies",
+    "10749": "Romance Movies",
+  };
+
   const getCategoryTitle = (cat?: string) => {
+    if (cat?.startsWith("genre/")) {
+      const genreId = cat.split("/")[1];
+      return genreMap[genreId] || "Genre Movies";
+    }
     switch (cat) {
       case "trending":
         return "Trending Now";
@@ -37,6 +50,10 @@ export default function CategoryPage() {
   };
 
   const getCategoryHook = (cat?: string) => {
+    if (cat?.startsWith("genre/")) {
+      const genreId = parseInt(cat.split("/")[1]);
+      return useMovies.genre(genreId, currentPage);
+    }
     switch (cat) {
       case "trending":
         return useMovies.trending(currentPage);

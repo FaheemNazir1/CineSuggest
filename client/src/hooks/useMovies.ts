@@ -45,6 +45,13 @@ export const useMovies = {
       staleTime: 30 * 60 * 1000, // 30 minutes
     }),
 
+  genre: (genreId: number, page: number = 1) =>
+    useQuery<TMDbResponse>({
+      queryKey: [`/api/movies/genre/${genreId}?page=${page}`],
+      retry: false,
+      staleTime: 15 * 60 * 1000, // 15 minutes
+    }),
+
   details: (id: string) =>
     useQuery({
       queryKey: [`/api/movies/${id}`],

@@ -114,6 +114,11 @@ export class TMDbService {
     });
   }
 
+  async discoverMovies(params: Record<string, string>, page: number = 1): Promise<TMDbResponse> {
+    const allParams = { page: page.toString(), language: "en-US", ...params };
+    return this.makeRequest("/discover/movie", allParams);
+  }
+
   async getGenreList(): Promise<{ genres: { id: number; name: string }[] }> {
     return this.makeRequest("/genre/movie/list", {
       language: "en-US",

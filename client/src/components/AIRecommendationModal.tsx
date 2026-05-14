@@ -7,9 +7,9 @@ import { useMutation } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { isUnauthorizedError } from "@/lib/authUtils";
-import type { MLRecommendationInput, MLRecommendation } from "@/types";
+import type { AIRecommendationInput, AIRecommendation } from "@/types";
 
-interface MLRecommendationModalProps {
+interface AIRecommendationModalProps {
   isOpen: boolean;
   onClose: () => void;
 }
@@ -41,19 +41,19 @@ const ORIGIN_OPTIONS = [
   { value: "international", label: "International", description: "Hollywood & World Cinema" },
 ];
 
-export function MLRecommendationModal({ isOpen, onClose }: MLRecommendationModalProps) {
+export function AIRecommendationModal({ isOpen, onClose }: AIRecommendationModalProps) {
   const { isAuthenticated } = useAuth();
   const { toast } = useToast();
   const [showQuestionnaire, setShowQuestionnaire] = useState(true);
-  const [answers, setAnswers] = useState<Partial<MLRecommendationInput>>({});
-  const [recommendations, setRecommendations] = useState<MLRecommendation[]>([]);
+  const [answers, setAnswers] = useState<Partial<AIRecommendationInput>>({});
+  const [recommendations, setRecommendations] = useState<AIRecommendation[]>([]);
 
   const recommendationMutation = useMutation({
-    mutationFn: async (preferences: MLRecommendationInput) => {
-      const response = await apiRequest("POST", "/api/recommendations/ml", preferences);
+    mutationFn: async (preferences: AIRecommendationInput) => {
+      const response = await apiRequest("POST", "/api/recommendations/ai", preferences);
       return response.json();
     },
-    onSuccess: (data: MLRecommendation[]) => {
+    onSuccess: (data: AIRecommendation[]) => {
       setRecommendations(data);
       setShowQuestionnaire(false);
       toast({
@@ -65,7 +65,7 @@ export function MLRecommendationModal({ isOpen, onClose }: MLRecommendationModal
       if (isUnauthorizedError(error)) {
         toast({
           title: "Unauthorized",
-          description: "Please log in to get ML recommendations",
+          description: "Please log in to get AI recommendations",
           variant: "destructive",
         });
         onClose();
@@ -79,7 +79,7 @@ export function MLRecommendationModal({ isOpen, onClose }: MLRecommendationModal
     },
   });
 
-  const handleOptionSelect = (category: keyof MLRecommendationInput, value: string) => {
+  const handleOptionSelect = (category: keyof AIRecommendationInput, value: string) => {
     setAnswers(prev => ({ ...prev, [category]: value }));
   };
 
@@ -103,7 +103,7 @@ export function MLRecommendationModal({ isOpen, onClose }: MLRecommendationModal
       return;
     }
 
-    recommendationMutation.mutate(answers as MLRecommendationInput);
+    recommendationMutation.mutate(answers as AIRecommendationInput);
   };
 
   const handleRestartQuestionnaire = () => {
@@ -114,7 +114,7 @@ export function MLRecommendationModal({ isOpen, onClose }: MLRecommendationModal
 
   const handleNewRecommendations = () => {
     if (Object.keys(answers).length === 4) {
-      recommendationMutation.mutate(answers as MLRecommendationInput);
+      recommendationMutation.mutate(answers as AIRecommendationInput);
     }
   };
 
@@ -126,14 +126,14 @@ export function MLRecommendationModal({ isOpen, onClose }: MLRecommendationModal
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto" data-testid="ml-recommendation-modal">
+      <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto" data-testid="ai-recommendation-modal">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-2xl">
             <Brain className="w-6 h-6 text-primary" />
-            AI-Powered Movie Recommendations
+            AI Recommendations
           </DialogTitle>
           <p className="text-muted-foreground">
-            {showQuestionnaire 
+            {showQuestionnaire
               ? "Answer a few questions to get personalized movie suggestions"
               : "Your personalized recommendations are ready!"
             }

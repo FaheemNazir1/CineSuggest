@@ -52,14 +52,14 @@ export interface MovieReview {
   user?: AuthUser;
 }
 
-export interface MLRecommendationInput {
+export interface AIRecommendationInput {
   genre: string;
   mood: string;
   length: string;
   origin: string;
 }
 
-export interface MLRecommendation {
+export interface AIRecommendation {
   movie: {
     id: string;
     title: string;

@@ -1,92 +1,89 @@
 import { sql } from "drizzle-orm";
-import { 
-  pgTable, 
-  text, 
-  varchar, 
-  integer, 
-  timestamp, 
-  boolean, 
-  decimal,
-  jsonb,
-  index
-} from "drizzle-orm/pg-core";
+import {
+  sqliteTable,
+  text,
+  integer,
+  real,
+} from "drizzle-orm/sqlite-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { relations } from "drizzle-orm";
 
+// SQLite UUID generation function
+const generateUUID = sql`lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))),2) || '-' || substr('89ab',abs(random()) % 4 + 1, 1) || substr(lower(hex(randomblob(2))),2) || '-' || lower(hex(randomblob(6)))`;
+
 // Session storage table (required for auth)
-export const sessions = pgTable(
+export const sessions = sqliteTable(
   "sessions",
   {
-    sid: varchar("sid").primaryKey(),
-    sess: jsonb("sess").notNull(),
-    expire: timestamp("expire").notNull(),
+    sid: text("sid").primaryKey(),
+    sess: text("sess").notNull(), // JSON stored as text in SQLite
+    expire: integer("expire", { mode: 'timestamp' }).notNull(),
   },
-  (table) => [index("IDX_session_expire").on(table.expire)],
 );
 
 // Users table
-export const users = pgTable("users", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  username: varchar("username").notNull().unique(),
-  email: varchar("email").notNull().unique(),
-  password: varchar("password").notNull(),
-  createdAt: timestamp("created_at").defaultNow(),
-  updatedAt: timestamp("updated_at").defaultNow(),
+export const users = sqliteTable("users", {
+  id: text("id").primaryKey(),
+  username: text("username").notNull().unique(),
+  email: text("email").notNull().unique(),
+  password: text("password").notNull(),
+  createdAt: integer("created_at", { mode: 'timestamp' }).default(sql`strftime('%s', 'now')`),
+  updatedAt: integer("updated_at", { mode: 'timestamp' }).default(sql`strftime('%s', 'now')`),
 });
 
 // Movies table (cached from TMDb)
-export const movies = pgTable("movies", {
-  id: varchar("id").primaryKey(), // TMDb ID
-  title: varchar("title").notNull(),
+export const movies = sqliteTable("movies", {
+  id: text("id").primaryKey(), // TMDb ID
+  title: text("title").notNull(),
   overview: text("overview"),
-  posterPath: varchar("poster_path"),
-  backdropPath: varchar("backdrop_path"),
-  releaseDate: varchar("release_date"),
-  voteAverage: decimal("vote_average", { precision: 3, scale: 1 }),
+  posterPath: text("poster_path"),
+  backdropPath: text("backdrop_path"),
+  releaseDate: text("release_date"),
+  voteAverage: real("vote_average"),
   voteCount: integer("vote_count"),
   runtime: integer("runtime"),
-  genres: jsonb("genres").$type<string[]>(),
-  originalLanguage: varchar("original_language"),
-  adult: boolean("adult").default(false),
-  popularity: decimal("popularity", { precision: 8, scale: 3 }),
-  createdAt: timestamp("created_at").defaultNow(),
+  genres: text("genres"), // JSON stored as text
+  originalLanguage: text("original_language"),
+  adult: integer("adult", { mode: 'boolean' }).default(false),
+  popularity: real("popularity"),
+  createdAt: integer("created_at", { mode: 'timestamp' }).default(sql`strftime('%s', 'now')`),
 });
 
 // User movie interactions
-export const userMovieInteractions = pgTable("user_movie_interactions", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  userId: varchar("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-  movieId: varchar("movie_id").notNull().references(() => movies.id, { onDelete: "cascade" }),
-  liked: boolean("liked"),
-  disliked: boolean("disliked"),
-  watched: boolean("watched").default(false),
-  watchLater: boolean("watch_later").default(false),
-  createdAt: timestamp("created_at").defaultNow(),
-  updatedAt: timestamp("updated_at").defaultNow(),
+export const userMovieInteractions = sqliteTable("user_movie_interactions", {
+  id: text("id").primaryKey().default(generateUUID),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  movieId: text("movie_id").notNull().references(() => movies.id, { onDelete: "cascade" }),
+  liked: integer("liked", { mode: 'boolean' }),
+  disliked: integer("disliked", { mode: 'boolean' }),
+  watched: integer("watched", { mode: 'boolean' }).default(false),
+  watchLater: integer("watch_later", { mode: 'boolean' }).default(false),
+  createdAt: integer("created_at", { mode: 'timestamp' }).default(sql`strftime('%s', 'now')`),
+  updatedAt: integer("updated_at", { mode: 'timestamp' }).default(sql`strftime('%s', 'now')`),
 });
 
 // User movie reviews
-export const reviews = pgTable("reviews", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  userId: varchar("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-  movieId: varchar("movie_id").notNull().references(() => movies.id, { onDelete: "cascade" }),
+export const reviews = sqliteTable("reviews", {
+  id: text("id").primaryKey().default(generateUUID),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  movieId: text("movie_id").notNull().references(() => movies.id, { onDelete: "cascade" }),
   rating: integer("rating").notNull(), // 1-5 stars
   reviewText: text("review_text"),
-  createdAt: timestamp("created_at").defaultNow(),
-  updatedAt: timestamp("updated_at").defaultNow(),
+  createdAt: integer("created_at", { mode: 'timestamp' }).default(sql`strftime('%s', 'now')`),
+  updatedAt: integer("updated_at", { mode: 'timestamp' }).default(sql`strftime('%s', 'now')`),
 });
 
 // User preferences for ML recommendations
-export const userPreferences = pgTable("user_preferences", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  userId: varchar("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-  preferredGenres: jsonb("preferred_genres").$type<string[]>(),
-  preferredMood: varchar("preferred_mood"),
-  preferredLength: varchar("preferred_length"),
-  preferredOrigin: varchar("preferred_origin"),
-  createdAt: timestamp("created_at").defaultNow(),
-  updatedAt: timestamp("updated_at").defaultNow(),
+export const userPreferences = sqliteTable("user_preferences", {
+  id: text("id").primaryKey().default(generateUUID),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  preferredGenres: text("preferred_genres"), // JSON stored as text
+  preferredMood: text("preferred_mood"),
+  preferredLength: text("preferred_length"),
+  preferredOrigin: text("preferred_origin"),
+  createdAt: integer("created_at", { mode: 'timestamp' }).default(sql`strftime('%s', 'now')`),
+  updatedAt: integer("updated_at", { mode: 'timestamp' }).default(sql`strftime('%s', 'now')`),
 });
 
 // Relations
@@ -159,6 +156,7 @@ export const insertUserPreferencesSchema = createInsertSchema(userPreferences).p
 // Types
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type User = typeof users.$inferSelect;
+export type InsertMovie = typeof movies.$inferInsert;
 export type Movie = typeof movies.$inferSelect;
 export type UserMovieInteraction = typeof userMovieInteractions.$inferSelect;
 export type InsertUserMovieInteraction = z.infer<typeof insertUserMovieInteractionSchema>;

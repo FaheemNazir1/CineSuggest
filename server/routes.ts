@@ -2,8 +2,8 @@ import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { tmdbService } from "./services/tmdb";
-import { mlRecommendationService } from "./services/ml-recommendations";
-import { insertUserSchema, insertReviewSchema, insertUserMovieInteractionSchema } from "@shared/schema";
+import { aiRecommendationService } from "./services/ml-recommendations";
+import { insertUserSchema, insertReviewSchema, insertUserMovieInteractionSchema, type InsertMovie } from "@shared/schema";
 import bcrypt from "bcrypt";
 import session from "express-session";
 import connectPg from "connect-pg-simple";
@@ -11,13 +11,9 @@ import connectPg from "connect-pg-simple";
 export async function registerRoutes(app: Express): Promise<Server> {
   // Session setup
   const sessionTtl = 7 * 24 * 60 * 60 * 1000; // 1 week
-  const pgStore = connectPg(session);
-  const sessionStore = new pgStore({
-    conString: process.env.DATABASE_URL,
-    createTableIfMissing: false,
-    ttl: sessionTtl,
-    tableName: "sessions",
-  });
+  const memorystoreModule = await import('memorystore');
+  const MemoryStore = memorystoreModule.default(session);
+  const sessionStore = new MemoryStore({ checkPeriod: sessionTtl });
 
   app.use(session({
     secret: process.env.SESSION_SECRET!,
@@ -43,7 +39,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post("/api/auth/register", async (req, res) => {
     try {
       const userData = insertUserSchema.parse(req.body);
-      
+      userData.email = userData.email.toLowerCase().trim();
+      userData.password = userData.password.trim();
+      userData.username = userData.username.trim();
+
       // Check if user exists
       const existingUser = await storage.getUserByEmail(userData.email);
       if (existingUser) {
@@ -57,10 +56,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       // Create user
       const user = await storage.createUser(userData);
-      
+
       // Auto-login after registration
       (req.session as any).userId = user.id;
-      
+
       res.json({
         id: user.id,
         username: user.username,
@@ -75,8 +74,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.post("/api/auth/login", async (req, res) => {
     try {
-      const { email, password } = req.body;
-      
+      let { email, password } = req.body;
+      email = email.toLowerCase().trim();
+      password = password.trim();
+
       const user = await storage.getUserByEmail(email);
       if (!user) {
         return res.status(401).json({ message: "Invalid credentials" });
@@ -88,7 +89,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       (req.session as any).userId = user.id;
-      
+
       res.json({
         id: user.id,
         username: user.username,
@@ -196,17 +197,44 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.get("/api/movies/genre/:genreId", async (req, res) => {
+    try {
+      const { genreId } = req.params;
+      const { page = 1 } = req.query;
+      const results = await tmdbService.getMoviesByGenre(parseInt(genreId), parseInt(page as string));
+      res.json(results);
+    } catch (error) {
+      console.error("Genre movies error:", error);
+      res.status(500).json({ message: "Failed to get genre movies" });
+    }
+  });
+
   app.get("/api/movies/:id", async (req, res) => {
     try {
       const { id } = req.params;
       
       // Try to get from our database first
       let movie = await storage.getMovie(id);
-      
+
       if (!movie) {
         // If not in our DB, fetch from TMDb and cache it
         const tmdbMovie = await tmdbService.getMovieDetails(id);
-        movie = await storage.createOrUpdateMovie(tmdbMovie);
+        const insertMovie: InsertMovie = {
+          id: tmdbMovie.id.toString(),
+          title: tmdbMovie.title,
+          overview: tmdbMovie.overview,
+          posterPath: tmdbMovie.poster_path,
+          backdropPath: tmdbMovie.backdrop_path,
+          releaseDate: tmdbMovie.release_date,
+          voteAverage: tmdbMovie.vote_average,
+          voteCount: tmdbMovie.vote_count,
+          runtime: tmdbMovie.runtime,
+          genres: JSON.stringify(tmdbMovie.genres?.map(g => g.name) || []),
+          originalLanguage: tmdbMovie.original_language,
+          adult: tmdbMovie.adult,
+          popularity: tmdbMovie.popularity,
+        };
+        movie = await storage.createOrUpdateMovie(insertMovie);
       }
 
       res.json(movie);
@@ -226,7 +254,22 @@ export async function registerRoutes(app: Express): Promise<Server> {
       let movie = await storage.getMovie(id);
       if (!movie) {
         const tmdbMovie = await tmdbService.getMovieDetails(id);
-        movie = await storage.createOrUpdateMovie(tmdbMovie);
+        const insertMovie: InsertMovie = {
+          id: tmdbMovie.id.toString(),
+          title: tmdbMovie.title,
+          overview: tmdbMovie.overview,
+          posterPath: tmdbMovie.poster_path,
+          backdropPath: tmdbMovie.backdrop_path,
+          releaseDate: tmdbMovie.release_date,
+          voteAverage: tmdbMovie.vote_average,
+          voteCount: tmdbMovie.vote_count,
+          runtime: tmdbMovie.runtime,
+          genres: JSON.stringify(tmdbMovie.genres?.map(g => g.name) || []),
+          originalLanguage: tmdbMovie.original_language,
+          adult: tmdbMovie.adult,
+          popularity: tmdbMovie.popularity,
+        };
+        movie = await storage.createOrUpdateMovie(insertMovie);
       }
 
       const interactionData = insertUserMovieInteractionSchema.parse({
@@ -265,6 +308,28 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.get("/api/user/liked", requireAuth, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const likedMovies = await storage.getUserLikedMovies(userId);
+      res.json(likedMovies);
+    } catch (error) {
+      console.error("Get liked movies error:", error);
+      res.status(500).json({ message: "Failed to get liked movies" });
+    }
+  });
+
+  app.get("/api/user/disliked", requireAuth, async (req: any, res) => {
+    try {
+      const userId = req.session.userId;
+      const dislikedMovies = await storage.getUserDislikedMovies(userId);
+      res.json(dislikedMovies);
+    } catch (error) {
+      console.error("Get disliked movies error:", error);
+      res.status(500).json({ message: "Failed to get disliked movies" });
+    }
+  });
+
   // Reviews
   app.post("/api/movies/:id/reviews", requireAuth, async (req: any, res) => {
     try {
@@ -275,7 +340,22 @@ export async function registerRoutes(app: Express): Promise<Server> {
       let movie = await storage.getMovie(id);
       if (!movie) {
         const tmdbMovie = await tmdbService.getMovieDetails(id);
-        movie = await storage.createOrUpdateMovie(tmdbMovie);
+        const insertMovie: InsertMovie = {
+          id: tmdbMovie.id.toString(),
+          title: tmdbMovie.title,
+          overview: tmdbMovie.overview,
+          posterPath: tmdbMovie.poster_path,
+          backdropPath: tmdbMovie.backdrop_path,
+          releaseDate: tmdbMovie.release_date,
+          voteAverage: tmdbMovie.vote_average,
+          voteCount: tmdbMovie.vote_count,
+          runtime: tmdbMovie.runtime,
+          genres: JSON.stringify(tmdbMovie.genres?.map(g => g.name) || []),
+          originalLanguage: tmdbMovie.original_language,
+          adult: tmdbMovie.adult,
+          popularity: tmdbMovie.popularity,
+        };
+        movie = await storage.createOrUpdateMovie(insertMovie);
       }
 
       const reviewData = insertReviewSchema.parse({
@@ -314,20 +394,31 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // ML Recommendations
-  app.post("/api/recommendations/ml", requireAuth, async (req: any, res) => {
+  // Get all reviews
+  app.get("/api/reviews", async (req, res) => {
+    try {
+      const reviews = await storage.getAllReviews();
+      res.json(reviews);
+    } catch (error) {
+      console.error("Get all reviews error:", error);
+      res.status(500).json({ message: "Failed to get reviews" });
+    }
+  });
+
+  // AI Recommendations
+  app.post("/api/recommendations/ai", requireAuth, async (req: any, res) => {
     try {
       const userId = req.session.userId;
       const preferences = req.body;
 
-      const recommendations = await mlRecommendationService.generateRecommendations(
+      const recommendations = await aiRecommendationService.generateRecommendations(
         userId,
         preferences
       );
 
       res.json(recommendations);
     } catch (error) {
-      console.error("ML recommendations error:", error);
+      console.error("AI recommendations error:", error);
       res.status(500).json({ message: "Failed to generate recommendations" });
     }
   });

@@ -73,6 +73,26 @@ export function ProfileModal({ isOpen, onClose }: ProfileModalProps) {
   });
 
   const {
+    data: likedMovies = [],
+    isLoading: likedLoading,
+    error: likedError,
+  } = useQuery<WatchedMovie[]>({
+    queryKey: ["/api/user/liked"],
+    enabled: isOpen && !!user,
+    retry: false,
+  });
+
+  const {
+    data: dislikedMovies = [],
+    isLoading: dislikedLoading,
+    error: dislikedError,
+  } = useQuery<WatchedMovie[]>({
+    queryKey: ["/api/user/disliked"],
+    enabled: isOpen && !!user,
+    retry: false,
+  });
+
+  const {
     data: userReviews = [],
     isLoading: reviewsLoading,
     error: reviewsError,
@@ -114,6 +134,72 @@ export function ProfileModal({ isOpen, onClose }: ProfileModalProps) {
     },
   });
 
+  const removeLikeMutation = useMutation({
+    mutationFn: async (movieId: string) => {
+      const response = await apiRequest("POST", `/api/movies/${movieId}/interact`, {
+        liked: false,
+        disliked: false,
+      });
+      return response.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/user/liked"] });
+      toast({
+        title: "Removed Like",
+        description: "Movie has been removed from your liked list",
+      });
+    },
+    onError: (error) => {
+      if (isUnauthorizedError(error)) {
+        toast({
+          title: "Unauthorized",
+          description: "Please log in again",
+          variant: "destructive",
+        });
+        onClose();
+        return;
+      }
+      toast({
+        title: "Error",
+        description: "Failed to remove like",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const removeDislikeMutation = useMutation({
+    mutationFn: async (movieId: string) => {
+      const response = await apiRequest("POST", `/api/movies/${movieId}/interact`, {
+        liked: false,
+        disliked: false,
+      });
+      return response.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/user/disliked"] });
+      toast({
+        title: "Removed Dislike",
+        description: "Movie has been removed from your disliked list",
+      });
+    },
+    onError: (error) => {
+      if (isUnauthorizedError(error)) {
+        toast({
+          title: "Unauthorized",
+          description: "Please log in again",
+          variant: "destructive",
+        });
+        onClose();
+        return;
+      }
+      toast({
+        title: "Error",
+        description: "Failed to remove dislike",
+        variant: "destructive",
+      });
+    },
+  });
+
   const getImageUrl = (path?: string) => {
     return path ? `https://image.tmdb.org/t/p/w300${path}` : "/api/placeholder/150/225";
   };
@@ -140,6 +226,8 @@ export function ProfileModal({ isOpen, onClose }: ProfileModalProps) {
   const watchedCount = watchedMovies.length;
   const reviewCount = userReviews.length;
   const watchLaterCount = watchLaterMovies.length;
+  const likedCount = likedMovies.length;
+  const dislikedCount = dislikedMovies.length;
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
@@ -149,32 +237,46 @@ export function ProfileModal({ isOpen, onClose }: ProfileModalProps) {
         </DialogHeader>
 
         {/* Profile Stats */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-          <div className="bg-secondary rounded-lg p-6 text-center" data-testid="watched-count-stat">
-            <div className="text-2xl font-bold text-primary">{watchedCount}</div>
-            <div className="text-muted-foreground">Movies Watched</div>
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-8">
+          <div className="bg-secondary rounded-lg p-4 text-center" data-testid="watched-count-stat">
+            <div className="text-xl font-bold text-primary">{watchedCount}</div>
+            <div className="text-xs text-muted-foreground">Watched</div>
           </div>
-          <div className="bg-secondary rounded-lg p-6 text-center" data-testid="review-count-stat">
-            <div className="text-2xl font-bold text-primary">{reviewCount}</div>
-            <div className="text-muted-foreground">Reviews Written</div>
+          <div className="bg-secondary rounded-lg p-4 text-center" data-testid="liked-count-stat">
+            <div className="text-xl font-bold text-primary">{likedCount}</div>
+            <div className="text-xs text-muted-foreground">Liked</div>
           </div>
-          <div className="bg-secondary rounded-lg p-6 text-center" data-testid="watch-later-count-stat">
-            <div className="text-2xl font-bold text-primary">{watchLaterCount}</div>
-            <div className="text-muted-foreground">Watch Later</div>
+          <div className="bg-secondary rounded-lg p-4 text-center" data-testid="disliked-count-stat">
+            <div className="text-xl font-bold text-primary">{dislikedCount}</div>
+            <div className="text-xs text-muted-foreground">Disliked</div>
+          </div>
+          <div className="bg-secondary rounded-lg p-4 text-center" data-testid="watch-later-count-stat">
+            <div className="text-xl font-bold text-primary">{watchLaterCount}</div>
+            <div className="text-xs text-muted-foreground">Watch Later</div>
+          </div>
+          <div className="bg-secondary rounded-lg p-4 text-center" data-testid="review-count-stat">
+            <div className="text-xl font-bold text-primary">{reviewCount}</div>
+            <div className="text-xs text-muted-foreground">Reviews</div>
           </div>
         </div>
 
         {/* Profile Content */}
         <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-          <TabsList className="grid w-full grid-cols-3">
+          <TabsList className="grid w-full grid-cols-5">
             <TabsTrigger value="watched" data-testid="watched-tab">
-              Watched Movies
+              Watched
             </TabsTrigger>
-            <TabsTrigger value="reviews" data-testid="reviews-tab">
-              My Reviews
+            <TabsTrigger value="liked" data-testid="liked-tab">
+              Liked
+            </TabsTrigger>
+            <TabsTrigger value="disliked" data-testid="disliked-tab">
+              Disliked
             </TabsTrigger>
             <TabsTrigger value="watchLater" data-testid="watch-later-tab">
               Watch Later
+            </TabsTrigger>
+            <TabsTrigger value="reviews" data-testid="reviews-tab">
+              Reviews
             </TabsTrigger>
           </TabsList>
 
@@ -216,6 +318,114 @@ export function ProfileModal({ isOpen, onClose }: ProfileModalProps) {
             )}
           </TabsContent>
 
+          <TabsContent value="liked" className="space-y-4" data-testid="liked-content">
+            <h3 className="text-xl font-semibold">Liked Movies</h3>
+            {likedLoading ? (
+              <div className="text-center py-8">Loading liked movies...</div>
+            ) : likedError ? (
+              <div className="text-center py-8 text-destructive">
+                Failed to load liked movies. Please try again.
+              </div>
+            ) : likedMovies.length > 0 ? (
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                {likedMovies.map((item) => (
+                  <div
+                    key={item.id}
+                    className="bg-secondary rounded-lg overflow-hidden relative group"
+                    data-testid={`liked-movie-${item.movie.id}`}
+                  >
+                    <Link href={`/movie/${item.movie.id}`}>
+                      <img
+                        src={getImageUrl(item.movie.posterPath)}
+                        alt={item.movie.title}
+                        className="w-full h-32 object-cover hover:opacity-80 transition-opacity"
+                      />
+                    </Link>
+                    <div className="p-3">
+                      <Link
+                        href={`/movie/${item.movie.id}`}
+                        className="font-medium text-sm mb-1 line-clamp-1 hover:text-primary transition-colors block"
+                      >
+                        {item.movie.title}
+                      </Link>
+                      <p className="text-xs text-muted-foreground">
+                        Liked {formatDate(item.updatedAt)}
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      className="absolute top-2 right-2 p-1 opacity-0 group-hover:opacity-100 transition-opacity"
+                      onClick={() => removeLikeMutation.mutate(item.movie.id)}
+                      disabled={removeLikeMutation.isPending}
+                      data-testid={`remove-like-${item.movie.id}`}
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="text-center py-8 text-muted-foreground">
+                No liked movies yet. Like some movies to see them here!
+              </div>
+            )}
+          </TabsContent>
+
+          <TabsContent value="disliked" className="space-y-4" data-testid="disliked-content">
+            <h3 className="text-xl font-semibold">Disliked Movies</h3>
+            {dislikedLoading ? (
+              <div className="text-center py-8">Loading disliked movies...</div>
+            ) : dislikedError ? (
+              <div className="text-center py-8 text-destructive">
+                Failed to load disliked movies. Please try again.
+              </div>
+            ) : dislikedMovies.length > 0 ? (
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                {dislikedMovies.map((item) => (
+                  <div
+                    key={item.id}
+                    className="bg-secondary rounded-lg overflow-hidden relative group"
+                    data-testid={`disliked-movie-${item.movie.id}`}
+                  >
+                    <Link href={`/movie/${item.movie.id}`}>
+                      <img
+                        src={getImageUrl(item.movie.posterPath)}
+                        alt={item.movie.title}
+                        className="w-full h-32 object-cover hover:opacity-80 transition-opacity"
+                      />
+                    </Link>
+                    <div className="p-3">
+                      <Link
+                        href={`/movie/${item.movie.id}`}
+                        className="font-medium text-sm mb-1 line-clamp-1 hover:text-primary transition-colors block"
+                      >
+                        {item.movie.title}
+                      </Link>
+                      <p className="text-xs text-muted-foreground">
+                        Disliked {formatDate(item.updatedAt)}
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      className="absolute top-2 right-2 p-1 opacity-0 group-hover:opacity-100 transition-opacity"
+                      onClick={() => removeDislikeMutation.mutate(item.movie.id)}
+                      disabled={removeDislikeMutation.isPending}
+                      data-testid={`remove-dislike-${item.movie.id}`}
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="text-center py-8 text-muted-foreground">
+                No disliked movies yet. Dislike some movies to see them here!
+              </div>
+            )}
+          </TabsContent>
+
           <TabsContent value="reviews" className="space-y-4" data-testid="reviews-content">
             <h3 className="text-xl font-semibold">My Reviews</h3>
             {reviewsLoading ? (
@@ -226,7 +436,11 @@ export function ProfileModal({ isOpen, onClose }: ProfileModalProps) {
               </div>
             ) : userReviews.length > 0 ? (
               <div className="space-y-4">
-                {userReviews.map((review) => (
+              {userReviews.map((review) => {
+                if (!review.movie) {
+                  return null;
+                }
+                return (
                   <div
                     key={review.id}
                     className="bg-secondary rounded-lg p-4"
@@ -261,7 +475,8 @@ export function ProfileModal({ isOpen, onClose }: ProfileModalProps) {
                       </div>
                     </div>
                   </div>
-                ))}
+                );
+              })}
               </div>
             ) : (
               <div className="text-center py-8 text-muted-foreground">

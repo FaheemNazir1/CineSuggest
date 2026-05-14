@@ -30,6 +30,7 @@ export function MovieReviewSection({ movieId, reviews, reviewsLoading }: MovieRe
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [`/api/movies/${movieId}/reviews`] });
+      queryClient.invalidateQueries({ queryKey: ["/api/user/reviews"] });
       setReviewText("");
       setRating(0);
       toast({

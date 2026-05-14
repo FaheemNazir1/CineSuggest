@@ -1,253 +1,436 @@
+import bcrypt from "bcrypt";
+import { randomUUID } from "crypto";
+import { connectToMongo, getDb } from "./mongo";
 import {
-  users,
-  movies,
-  userMovieInteractions,
-  reviews,
-  userPreferences,
-  type User,
   type InsertUser,
+  type User,
   type Movie,
+  type InsertMovie,
   type UserMovieInteraction,
   type InsertUserMovieInteraction,
   type Review,
-  type InsertReview,
-  type UserPreferences,
-  type InsertUserPreferences,
+  type InsertReview
 } from "@shared/schema";
-import { db } from "./db";
-import { eq, and, desc } from "drizzle-orm";
-import bcrypt from "bcrypt";
+import { Collection } from "mongodb";
 
 export interface IStorage {
   // User operations
-  getUser(id: string): Promise<User | undefined>;
-  getUserByUsername(username: string): Promise<User | undefined>;
-  getUserByEmail(email: string): Promise<User | undefined>;
+  getUser(id: string): Promise<User | null>;
+  getUserByUsername(username: string): Promise<User | null>;
+  getUserByEmail(email: string): Promise<User | null>;
   createUser(user: InsertUser): Promise<User>;
-  
+
   // Movie operations
-  getMovie(id: string): Promise<Movie | undefined>;
-  createOrUpdateMovie(movie: any): Promise<Movie>;
-  
-  // User movie interactions
-  getUserMovieInteraction(userId: string, movieId: string): Promise<UserMovieInteraction | undefined>;
+  getMovie(id: string): Promise<Movie | null>;
+  createOrUpdateMovie(movie: InsertMovie): Promise<Movie>;
+
+  // Interaction operations
   createOrUpdateInteraction(interaction: InsertUserMovieInteraction): Promise<UserMovieInteraction>;
-  getUserWatchedMovies(userId: string): Promise<(UserMovieInteraction & { movie: Movie })[]>;
-  getUserWatchLaterMovies(userId: string): Promise<(UserMovieInteraction & { movie: Movie })[]>;
-  
-  // Reviews
+  getUserWatchedMovies(userId: string): Promise<Movie[]>;
+  getUserWatchLaterMovies(userId: string): Promise<Movie[]>;
+  getUserLikedMovies(userId: string): Promise<Movie[]>;
+  getUserDislikedMovies(userId: string): Promise<Movie[]>;
+
+  // Preferences operations
+  createOrUpdatePreferences(preferences: { userId: string; preferredGenres: string[]; preferredMood: string; preferredLength: string; preferredOrigin: string }): Promise<any>;
+
+  // Review operations
   createReview(review: InsertReview): Promise<Review>;
-  getMovieReviews(movieId: string): Promise<(Review & { user: User })[]>;
-  getUserReviews(userId: string): Promise<(Review & { movie: Movie })[]>;
-  
-  // User preferences
-  getUserPreferences(userId: string): Promise<UserPreferences | undefined>;
-  createOrUpdatePreferences(preferences: InsertUserPreferences): Promise<UserPreferences>;
+  getMovieReviews(movieId: string): Promise<Review[]>;
+  getUserReviews(userId: string): Promise<Review[]>;
+  getUserReviewedMovies(userId: string): Promise<Movie[]>;
+  getAllReviews(): Promise<Review[]>;
 }
 
 export class DatabaseStorage implements IStorage {
-  async getUser(id: string): Promise<User | undefined> {
-    const [user] = await db.select().from(users).where(eq(users.id, id));
-    return user;
+  private usersCollection!: Collection<User>;
+  private moviesCollection!: Collection<Movie>;
+  private interactionsCollection!: Collection<UserMovieInteraction>;
+  private reviewsCollection!: Collection<Review>;
+  private userPreferencesCollection!: Collection<any>;
+  private initialized = false;
+
+  constructor() {}
+
+  private async initCollections() {
+    if (!this.initialized) {
+      const db = await connectToMongo();
+      this.usersCollection = db.collection("users");
+      this.moviesCollection = db.collection("movies");
+      this.interactionsCollection = db.collection("user_movie_interactions");
+      this.reviewsCollection = db.collection("reviews");
+      this.userPreferencesCollection = db.collection("user_preferences");
+      this.initialized = true;
+    }
   }
 
-  async getUserByUsername(username: string): Promise<User | undefined> {
-    const [user] = await db.select().from(users).where(eq(users.username, username));
-    return user;
+  async getUser(id: string): Promise<User | null> {
+    await this.initCollections();
+    return await this.usersCollection.findOne({ id });
   }
 
-  async getUserByEmail(email: string): Promise<User | undefined> {
-    const [user] = await db.select().from(users).where(eq(users.email, email));
-    return user;
+  async getUserByUsername(username: string): Promise<User | null> {
+    await this.initCollections();
+    return await this.usersCollection.findOne({ username });
+  }
+
+  async getUserByEmail(email: string): Promise<User | null> {
+    await this.initCollections();
+    return await this.usersCollection.findOne({ email });
   }
 
   async createUser(insertUser: InsertUser): Promise<User> {
+    await this.initCollections();
     const hashedPassword = await bcrypt.hash(insertUser.password, 10);
-    const [user] = await db
-      .insert(users)
-      .values({
-        ...insertUser,
-        password: hashedPassword,
-      })
-      .returning();
+    const user = {
+      id: randomUUID(),
+      ...insertUser,
+      password: hashedPassword,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    await this.usersCollection.insertOne(user);
     return user;
   }
 
-  async getMovie(id: string): Promise<Movie | undefined> {
-    const [movie] = await db.select().from(movies).where(eq(movies.id, id));
-    return movie;
+  async getMovie(id: string): Promise<Movie | null> {
+    await this.initCollections();
+    return await this.moviesCollection.findOne({ id });
   }
 
-  async createOrUpdateMovie(movieData: any): Promise<Movie> {
-    const [movie] = await db
-      .insert(movies)
-      .values({
-        id: movieData.id.toString(),
-        title: movieData.title,
-        overview: movieData.overview,
-        posterPath: movieData.poster_path,
-        backdropPath: movieData.backdrop_path,
-        releaseDate: movieData.release_date,
-        voteAverage: movieData.vote_average?.toString(),
-        voteCount: movieData.vote_count,
-        runtime: movieData.runtime,
-        genres: movieData.genres?.map((g: any) => g.name) || [],
-        originalLanguage: movieData.original_language,
-        adult: movieData.adult,
-        popularity: movieData.popularity?.toString(),
-      })
-      .onConflictDoUpdate({
-        target: movies.id,
-        set: {
-          title: movieData.title,
-          overview: movieData.overview,
-          posterPath: movieData.poster_path,
-          backdropPath: movieData.backdrop_path,
-          releaseDate: movieData.release_date,
-          voteAverage: movieData.vote_average?.toString(),
-          voteCount: movieData.vote_count,
-          runtime: movieData.runtime,
-          genres: movieData.genres?.map((g: any) => g.name) || [],
-          originalLanguage: movieData.original_language,
-          adult: movieData.adult,
-          popularity: movieData.popularity?.toString(),
-        },
-      })
-      .returning();
-    return movie;
+  async createOrUpdateMovie(insertMovie: InsertMovie): Promise<Movie> {
+    await this.initCollections();
+    const movieData: Movie = {
+      id: insertMovie.id,
+      title: insertMovie.title,
+      overview: insertMovie.overview ?? null,
+      posterPath: insertMovie.posterPath ?? null,
+      backdropPath: insertMovie.backdropPath ?? null,
+      releaseDate: insertMovie.releaseDate ?? null,
+      voteAverage: insertMovie.voteAverage ?? null,
+      voteCount: insertMovie.voteCount ?? null,
+      runtime: insertMovie.runtime ?? null,
+      genres: insertMovie.genres ?? null,
+      originalLanguage: insertMovie.originalLanguage ?? null,
+      adult: insertMovie.adult ?? false,
+      popularity: insertMovie.popularity ?? null,
+      createdAt: new Date(),
+    };
+    await this.moviesCollection.updateOne(
+      { id: insertMovie.id },
+      { $set: movieData },
+      { upsert: true }
+    );
+    return movieData;
   }
 
-  async getUserMovieInteraction(userId: string, movieId: string): Promise<UserMovieInteraction | undefined> {
-    const [interaction] = await db
-      .select()
-      .from(userMovieInteractions)
-      .where(and(eq(userMovieInteractions.userId, userId), eq(userMovieInteractions.movieId, movieId)));
-    return interaction;
+  async createOrUpdateInteraction(insertInteraction: InsertUserMovieInteraction): Promise<UserMovieInteraction> {
+    await this.initCollections();
+    const interactionData: UserMovieInteraction = {
+      id: randomUUID(),
+      userId: insertInteraction.userId,
+      movieId: insertInteraction.movieId,
+      liked: insertInteraction.liked ?? null,
+      disliked: insertInteraction.disliked ?? null,
+      watched: insertInteraction.watched ?? false,
+      watchLater: insertInteraction.watchLater ?? false,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    await this.interactionsCollection.updateOne(
+      { userId: insertInteraction.userId, movieId: insertInteraction.movieId },
+      { $set: interactionData },
+      { upsert: true }
+    );
+    return interactionData;
   }
 
-  async createOrUpdateInteraction(interactionData: InsertUserMovieInteraction): Promise<UserMovieInteraction> {
-    const existing = await this.getUserMovieInteraction(interactionData.userId, interactionData.movieId);
-    
-    if (existing) {
-      const [interaction] = await db
-        .update(userMovieInteractions)
-        .set({
-          ...interactionData,
-          updatedAt: new Date(),
-        })
-        .where(eq(userMovieInteractions.id, existing.id))
-        .returning();
-      return interaction;
-    } else {
-      const [interaction] = await db
-        .insert(userMovieInteractions)
-        .values(interactionData)
-        .returning();
-      return interaction;
-    }
+  async getUserWatchedMovies(userId: string): Promise<any[]> {
+    await this.initCollections();
+    const interactions = await this.interactionsCollection.aggregate([
+      {
+        $match: { userId, watched: true }
+      },
+      {
+        $lookup: {
+          from: 'movies',
+          localField: 'movieId',
+          foreignField: 'id',
+          as: 'movie'
+        }
+      },
+      {
+        $unwind: { path: '$movie', preserveNullAndEmptyArrays: true }
+      },
+      {
+        $project: {
+          id: 1,
+          userId: 1,
+          movieId: 1,
+          liked: 1,
+          disliked: 1,
+          watched: 1,
+          watchLater: 1,
+          createdAt: 1,
+          updatedAt: 1,
+          movie: {
+            id: '$movie.id',
+            title: '$movie.title',
+            posterPath: '$movie.posterPath',
+            releaseDate: '$movie.releaseDate',
+            voteAverage: '$movie.voteAverage'
+          }
+        }
+      }
+    ]).toArray();
+    return interactions;
   }
 
-  async getUserWatchedMovies(userId: string): Promise<(UserMovieInteraction & { movie: Movie })[]> {
-    const results = await db
-      .select()
-      .from(userMovieInteractions)
-      .innerJoin(movies, eq(userMovieInteractions.movieId, movies.id))
-      .where(and(eq(userMovieInteractions.userId, userId), eq(userMovieInteractions.watched, true)))
-      .orderBy(desc(userMovieInteractions.updatedAt));
-
-    return results.map(result => ({
-      ...result.user_movie_interactions,
-      movie: result.movies
-    }));
+  async getUserWatchLaterMovies(userId: string): Promise<any[]> {
+    await this.initCollections();
+    const interactions = await this.interactionsCollection.aggregate([
+      {
+        $match: { userId, watchLater: true }
+      },
+      {
+        $lookup: {
+          from: 'movies',
+          localField: 'movieId',
+          foreignField: 'id',
+          as: 'movie'
+        }
+      },
+      {
+        $unwind: { path: '$movie', preserveNullAndEmptyArrays: true }
+      },
+      {
+        $project: {
+          id: 1,
+          userId: 1,
+          movieId: 1,
+          liked: 1,
+          disliked: 1,
+          watched: 1,
+          watchLater: 1,
+          createdAt: 1,
+          updatedAt: 1,
+          movie: {
+            id: '$movie.id',
+            title: '$movie.title',
+            posterPath: '$movie.posterPath',
+            releaseDate: '$movie.releaseDate',
+            voteAverage: '$movie.voteAverage'
+          }
+        }
+      }
+    ]).toArray();
+    return interactions;
   }
 
-  async getUserWatchLaterMovies(userId: string): Promise<(UserMovieInteraction & { movie: Movie })[]> {
-    const results = await db
-      .select()
-      .from(userMovieInteractions)
-      .innerJoin(movies, eq(userMovieInteractions.movieId, movies.id))
-      .where(and(eq(userMovieInteractions.userId, userId), eq(userMovieInteractions.watchLater, true)))
-      .orderBy(desc(userMovieInteractions.updatedAt));
-
-    return results.map(result => ({
-      ...result.user_movie_interactions,
-      movie: result.movies
-    }));
+  async getUserLikedMovies(userId: string): Promise<any[]> {
+    await this.initCollections();
+    const interactions = await this.interactionsCollection.aggregate([
+      {
+        $match: { userId, liked: true }
+      },
+      {
+        $lookup: {
+          from: 'movies',
+          localField: 'movieId',
+          foreignField: 'id',
+          as: 'movie'
+        }
+      },
+      {
+        $unwind: { path: '$movie', preserveNullAndEmptyArrays: true }
+      },
+      {
+        $project: {
+          id: 1,
+          userId: 1,
+          movieId: 1,
+          liked: 1,
+          disliked: 1,
+          watched: 1,
+          watchLater: 1,
+          createdAt: 1,
+          updatedAt: 1,
+          movie: {
+            id: '$movie.id',
+            title: '$movie.title',
+            posterPath: '$movie.posterPath',
+            releaseDate: '$movie.releaseDate',
+            voteAverage: '$movie.voteAverage'
+          }
+        }
+      }
+    ]).toArray();
+    return interactions;
   }
 
-  async createReview(reviewData: InsertReview): Promise<Review> {
-    const [review] = await db
-      .insert(reviews)
-      .values(reviewData)
-      .returning();
-    return review;
+  async getUserDislikedMovies(userId: string): Promise<any[]> {
+    await this.initCollections();
+    const interactions = await this.interactionsCollection.aggregate([
+      {
+        $match: { userId, disliked: true }
+      },
+      {
+        $lookup: {
+          from: 'movies',
+          localField: 'movieId',
+          foreignField: 'id',
+          as: 'movie'
+        }
+      },
+      {
+        $unwind: { path: '$movie', preserveNullAndEmptyArrays: true }
+      },
+      {
+        $project: {
+          id: 1,
+          userId: 1,
+          movieId: 1,
+          liked: 1,
+          disliked: 1,
+          watched: 1,
+          watchLater: 1,
+          createdAt: 1,
+          updatedAt: 1,
+          movie: {
+            id: '$movie.id',
+            title: '$movie.title',
+            posterPath: '$movie.posterPath',
+            releaseDate: '$movie.releaseDate',
+            voteAverage: '$movie.voteAverage'
+          }
+        }
+      }
+    ]).toArray();
+    return interactions;
   }
 
-  async getMovieReviews(movieId: string): Promise<(Review & { user: User })[]> {
-    const results = await db
-      .select()
-      .from(reviews)
-      .innerJoin(users, eq(reviews.userId, users.id))
-      .where(eq(reviews.movieId, movieId))
-      .orderBy(desc(reviews.createdAt));
-
-    return results.map(result => ({
-      ...result.reviews,
-      user: result.users
-    }));
+  async createReview(insertReview: InsertReview): Promise<Review> {
+    await this.initCollections();
+    const reviewData: Review = {
+      id: randomUUID(),
+      userId: insertReview.userId,
+      movieId: insertReview.movieId,
+      rating: insertReview.rating,
+      reviewText: insertReview.reviewText ?? null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    await this.reviewsCollection.insertOne(reviewData);
+    return reviewData;
   }
 
-  async getUserReviews(userId: string): Promise<(Review & { movie: Movie })[]> {
-    const results = await db
-      .select()
-      .from(reviews)
-      .innerJoin(movies, eq(reviews.movieId, movies.id))
-      .where(eq(reviews.userId, userId))
-      .orderBy(desc(reviews.createdAt));
-
-    return results.map(result => ({
-      ...result.reviews,
-      movie: result.movies
-    }));
+  async getMovieReviews(movieId: string): Promise<Review[]> {
+    await this.initCollections();
+    return await this.reviewsCollection.find({ movieId }).toArray();
   }
 
-  async getUserPreferences(userId: string): Promise<UserPreferences | undefined> {
-    const [preferences] = await db
-      .select()
-      .from(userPreferences)
-      .where(eq(userPreferences.userId, userId));
-    return preferences;
+  async getUserReviews(userId: string): Promise<Review[]> {
+    await this.initCollections();
+    return await this.reviewsCollection.find({ userId }).toArray();
   }
 
-  async createOrUpdatePreferences(preferencesData: InsertUserPreferences): Promise<UserPreferences> {
-    const existing = await this.getUserPreferences(preferencesData.userId);
-    
-    if (existing) {
-      const [preferences] = await db
-        .update(userPreferences)
-        .set({
-          preferredGenres: preferencesData.preferredGenres,
-          preferredMood: preferencesData.preferredMood,
-          preferredLength: preferencesData.preferredLength,
-          preferredOrigin: preferencesData.preferredOrigin,
-          updatedAt: new Date(),
-        })
-        .where(eq(userPreferences.id, existing.id))
-        .returning();
-      return preferences;
-    } else {
-      const [preferences] = await db
-        .insert(userPreferences)
-        .values({
-          userId: preferencesData.userId,
-          preferredGenres: preferencesData.preferredGenres,
-          preferredMood: preferencesData.preferredMood,
-          preferredLength: preferencesData.preferredLength,
-          preferredOrigin: preferencesData.preferredOrigin,
-        })
-        .returning();
-      return preferences;
-    }
+  async getAllReviews(): Promise<any[]> {
+    await this.initCollections();
+    const reviews = await this.reviewsCollection.aggregate([
+      {
+        $lookup: {
+          from: 'movies',
+          localField: 'movieId',
+          foreignField: 'id',
+          as: 'movie'
+        }
+      },
+      {
+        $lookup: {
+          from: 'users',
+          localField: 'userId',
+          foreignField: 'id',
+          as: 'user'
+        }
+      },
+      {
+        $unwind: { path: '$movie', preserveNullAndEmptyArrays: true }
+      },
+      {
+        $unwind: { path: '$user', preserveNullAndEmptyArrays: true }
+      },
+      {
+        $project: {
+          id: 1,
+          userId: 1,
+          movieId: 1,
+          rating: 1,
+          reviewText: 1,
+          createdAt: 1,
+          updatedAt: 1,
+          movieTitle: '$movie.title',
+          moviePoster: '$movie.posterPath',
+          user: {
+            id: '$user.id',
+            username: '$user.username',
+            email: '$user.email'
+          }
+        }
+      }
+    ]).toArray();
+    return reviews;
+  }
+
+  async createOrUpdatePreferences(preferences: { userId: string; preferredGenres: string[]; preferredMood: string; preferredLength: string; preferredOrigin: string }): Promise<any> {
+    await this.initCollections();
+    const prefData = {
+      id: randomUUID(),
+      userId: preferences.userId,
+      preferredGenres: JSON.stringify(preferences.preferredGenres),
+      preferredMood: preferences.preferredMood,
+      preferredLength: preferences.preferredLength,
+      preferredOrigin: preferences.preferredOrigin,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    await this.userPreferencesCollection.updateOne(
+      { userId: preferences.userId },
+      { $set: prefData },
+      { upsert: true }
+    );
+    return prefData;
+  }
+
+  async getUserReviewedMovies(userId: string): Promise<Movie[]> {
+    await this.initCollections();
+    const reviews = await this.reviewsCollection.aggregate([
+      {
+        $match: { userId }
+      },
+      {
+        $lookup: {
+          from: 'movies',
+          localField: 'movieId',
+          foreignField: 'id',
+          as: 'movie'
+        }
+      },
+      {
+        $unwind: { path: '$movie', preserveNullAndEmptyArrays: true }
+      },
+      {
+        $project: {
+          movie: {
+            id: '$movie.id',
+            title: '$movie.title',
+            posterPath: '$movie.posterPath',
+            releaseDate: '$movie.releaseDate',
+            voteAverage: '$movie.voteAverage'
+          }
+        }
+      }
+    ]).toArray();
+    return reviews.map(r => r.movie).filter(m => m);
   }
 }
 

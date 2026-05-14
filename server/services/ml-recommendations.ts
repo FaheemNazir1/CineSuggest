@@ -1,6 +1,6 @@
 import { tmdbService } from "./tmdb";
 import { storage } from "../storage";
-import type { UserPreferences, Movie } from "@shared/schema";
+import type { UserPreferences, Movie, InsertMovie } from "@shared/schema";
 
 interface RecommendationInput {
   genre: string;
@@ -10,12 +10,21 @@ interface RecommendationInput {
 }
 
 interface MLRecommendation {
-  movie: Movie;
+  movie: {
+    id: string;
+    title: string;
+    overview?: string;
+    posterPath?: string;
+    backdropPath?: string;
+    releaseDate?: string;
+    voteAverage?: string;
+    genres?: string[];
+  };
   score: number;
   reasons: string[];
 }
 
-export class MLRecommendationService {
+export class AIRecommendationService {
   private genreMapping: Record<string, number[]> = {
     action: [28, 12, 53], // Action, Adventure, Thriller
     drama: [18, 10749, 36], // Drama, Romance, History
@@ -49,7 +58,7 @@ export class MLRecommendationService {
 
       // Get user's interaction history for personalization
       const watchedMovies = await storage.getUserWatchedMovies(userId);
-      const userReviews = await storage.getUserReviews(userId);
+      const reviewedMovies = await storage.getUserReviewedMovies(userId);
 
       // Determine genres to search based on preferences
       const targetGenres = this.getTargetGenres(preferences);
@@ -62,7 +71,7 @@ export class MLRecommendationService {
         movieCandidates,
         preferences,
         watchedMovies.map(w => w.movie),
-        userReviews.map(r => r.movie)
+        reviewedMovies
       );
 
       // Return top recommendations
@@ -104,29 +113,60 @@ export class MLRecommendationService {
     const movies: Movie[] = [];
     
     try {
-      // Get movies based on origin preference
-      let tmdbMovies;
-      if (preferences.origin === "indian") {
-        tmdbMovies = await tmdbService.getIndianMovies(1);
-      } else {
-        tmdbMovies = await tmdbService.getInternationalMovies(1);
-      }
+      // Build discovery parameters based on preferences
+      const params: Record<string, string> = {
+        sort_by: "popularity.desc"
+      };
 
-      // Also get movies by specific genres
+      // Add genre filters (multiple genres from primary and mood)
       if (genreIds.length > 0) {
-        const genreMovies = await tmdbService.getMoviesByGenre(genreIds[0], 1);
-        tmdbMovies.results = [...tmdbMovies.results, ...genreMovies.results];
+        params.with_genres = genreIds.join(",");
       }
 
-      // Convert and store TMDb movies
+      // Add origin/language filters
+      if (preferences.origin === "indian") {
+        params.with_original_language = "hi|ta|te|ml|kn|bn|mr|gu|pa";
+      } else {
+        params.with_original_language = "en|fr|es|de|it|ja|ko|zh";
+      }
+
+      // Add runtime filters based on length preference
+      if (preferences.length === "short") {
+        params.with_runtime_lte = "89";
+      } else if (preferences.length === "medium") {
+        params.with_runtime_gte = "90";
+        params.with_runtime_lte = "120";
+      } else if (preferences.length === "long") {
+        params.with_runtime_gte = "121";
+      }
+
+      // Fetch movies using discover endpoint
+      const tmdbMovies = await tmdbService.discoverMovies(params, 1);
+
+      // Convert and store TMDb movies (take up to 20)
       for (const tmdbMovie of tmdbMovies.results.slice(0, 20)) {
         try {
           // Get detailed movie info
           const detailedMovie = await tmdbService.getMovieDetails(tmdbMovie.id.toString());
-          const movie = await storage.createOrUpdateMovie(detailedMovie);
+          const insertMovie: InsertMovie = {
+            id: detailedMovie.id.toString(),
+            title: detailedMovie.title,
+            overview: detailedMovie.overview,
+            posterPath: detailedMovie.poster_path,
+            backdropPath: detailedMovie.backdrop_path,
+            releaseDate: detailedMovie.release_date,
+            voteAverage: detailedMovie.vote_average,
+            voteCount: detailedMovie.vote_count,
+            runtime: detailedMovie.runtime,
+            genres: JSON.stringify(detailedMovie.genres?.map(g => g.name) || []),
+            originalLanguage: detailedMovie.original_language,
+            adult: detailedMovie.adult,
+            popularity: detailedMovie.popularity,
+          };
+          const movie = await storage.createOrUpdateMovie(insertMovie);
           movies.push(movie);
         } catch (error) {
-          console.error(`Error fetching movie details for ${tmdbMovie.id}:`, error);
+          console.error(`Error fetching movie details for ${tmdbMovie.id.toString()}:`, error);
           // Continue with next movie
         }
       }
@@ -153,7 +193,16 @@ export class MLRecommendationService {
         const reasons = this.generateReasons(movie, preferences);
         
         return {
-          movie,
+          movie: {
+            id: movie.id,
+            title: movie.title,
+            overview: movie.overview || undefined,
+            posterPath: movie.posterPath || undefined,
+            backdropPath: movie.backdropPath || undefined,
+            releaseDate: movie.releaseDate || undefined,
+            voteAverage: movie.voteAverage?.toString() || undefined,
+            genres: movie.genres ? (JSON.parse(movie.genres) as string[]) : [],
+          },
           score,
           reasons,
         };
@@ -169,14 +218,18 @@ export class MLRecommendationService {
 
     // Base score from TMDb rating
     if (movie.voteAverage) {
-      score += parseFloat(movie.voteAverage) * 10;
+      score += Number(movie.voteAverage) * 10;
     }
 
     // Genre matching
-    if (movie.genres && Array.isArray(movie.genres)) {
-      const movieGenres = movie.genres.map(g => g.toLowerCase());
-      if (movieGenres.includes(preferences.genre.toLowerCase())) {
-        score += 30;
+    if (movie.genres) {
+      try {
+        const genres = JSON.parse(movie.genres) as string[];
+        if (genres.some(g => g.toLowerCase() === preferences.genre.toLowerCase())) {
+          score += 30;
+        }
+      } catch (e) {
+        console.error("Error parsing genres:", e);
       }
     }
 
@@ -194,7 +247,7 @@ export class MLRecommendationService {
 
     // Popularity boost
     if (movie.popularity) {
-      score += Math.min(parseFloat(movie.popularity) / 100, 10);
+      score += Math.min(Number(movie.popularity) / 100, 10);
     }
 
     // Language preference
@@ -212,11 +265,16 @@ export class MLRecommendationService {
 
     // Mood-based scoring
     if (preferences.mood === "adventurous" && movie.genres) {
-      const adventurousGenres = ["action", "adventure", "thriller"];
-      const hasAdventurousGenre = movie.genres.some(g => 
-        adventurousGenres.includes(g.toLowerCase())
-      );
-      if (hasAdventurousGenre) score += 15;
+      try {
+        const genres = JSON.parse(movie.genres) as string[];
+        const adventurousGenres = ["action", "adventure", "thriller"];
+        const hasAdventurousGenre = genres.some(g =>
+          adventurousGenres.includes(g.toLowerCase())
+        );
+        if (hasAdventurousGenre) score += 15;
+      } catch (e) {
+        console.error("Error parsing genres:", e);
+      }
     }
 
     // Add some randomization to keep recommendations fresh
@@ -228,28 +286,32 @@ export class MLRecommendationService {
   private generateReasons(movie: Movie, preferences: RecommendationInput): string[] {
     const reasons: string[] = [];
 
-    if (movie.genres && Array.isArray(movie.genres)) {
-      const movieGenres = movie.genres.map(g => g.toLowerCase());
-      if (movieGenres.includes(preferences.genre.toLowerCase())) {
-        reasons.push(`Matches your preferred ${preferences.genre} genre`);
+    if (movie.genres) {
+      try {
+        const genres = JSON.parse(movie.genres) as string[];
+        if (genres.some(g => g.toLowerCase() === preferences.genre.toLowerCase())) {
+          reasons.push(`Matches your preferred ${preferences.genre} genre`);
+        }
+
+        if (preferences.mood === "adventurous") {
+          const adventurousGenres = ["action", "adventure", "thriller"];
+          const hasAdventurousGenre = genres.some(g =>
+            adventurousGenres.includes(g.toLowerCase())
+          );
+          if (hasAdventurousGenre) {
+            reasons.push("Perfect for your adventurous mood");
+          }
+        }
+      } catch (e) {
+        console.error("Error parsing genres:", e);
       }
     }
 
-    if (movie.voteAverage && parseFloat(movie.voteAverage) >= 7.5) {
+    if (movie.voteAverage && Number(movie.voteAverage) >= 7.5) {
       reasons.push("Highly rated by viewers");
     }
 
-    if (preferences.mood === "adventurous" && movie.genres) {
-      const adventurousGenres = ["action", "adventure", "thriller"];
-      const hasAdventurousGenre = movie.genres.some(g => 
-        adventurousGenres.includes(g.toLowerCase())
-      );
-      if (hasAdventurousGenre) {
-        reasons.push("Perfect for your adventurous mood");
-      }
-    }
-
-    if (movie.popularity && parseFloat(movie.popularity) > 50) {
+    if (movie.popularity && Number(movie.popularity) > 50) {
       reasons.push("Currently trending");
     }
 
@@ -263,14 +325,39 @@ export class MLRecommendationService {
 
       for (const tmdbMovie of popularMovies.results.slice(0, 6)) {
         try {
-          const movie = await storage.createOrUpdateMovie(tmdbMovie);
+          const detailedMovie = await tmdbService.getMovieDetails(tmdbMovie.id.toString());
+          const insertMovie: InsertMovie = {
+            id: detailedMovie.id.toString(),
+            title: detailedMovie.title,
+            overview: detailedMovie.overview,
+            posterPath: detailedMovie.poster_path,
+            backdropPath: detailedMovie.backdrop_path,
+            releaseDate: detailedMovie.release_date,
+            voteAverage: detailedMovie.vote_average,
+            voteCount: detailedMovie.vote_count,
+            runtime: detailedMovie.runtime,
+            genres: JSON.stringify(detailedMovie.genres?.map(g => g.name) || []),
+            originalLanguage: detailedMovie.original_language,
+            adult: detailedMovie.adult,
+            popularity: detailedMovie.popularity,
+          };
+          const movie = await storage.createOrUpdateMovie(insertMovie);
           fallbackMovies.push({
-            movie,
-            score: parseFloat(movie.voteAverage || "7") * 10,
+            movie: {
+              id: movie.id,
+              title: movie.title,
+              overview: movie.overview || undefined,
+              posterPath: movie.posterPath || undefined,
+              backdropPath: movie.backdropPath || undefined,
+              releaseDate: movie.releaseDate || undefined,
+              voteAverage: movie.voteAverage?.toString() || undefined,
+              genres: movie.genres ? (JSON.parse(movie.genres) as string[]) : [],
+            },
+            score: Number(movie.voteAverage || 7) * 10,
             reasons: ["Popular recommendation"],
           });
         } catch (error) {
-          console.error(`Error creating fallback movie ${tmdbMovie.id}:`, error);
+          console.error(`Error creating fallback movie ${tmdbMovie.id.toString()}:`, error);
         }
       }
 
@@ -282,4 +369,4 @@ export class MLRecommendationService {
   }
 }
 
-export const mlRecommendationService = new MLRecommendationService();
+export const aiRecommendationService = new AIRecommendationService();

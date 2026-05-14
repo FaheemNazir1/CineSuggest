@@ -128,6 +128,9 @@ export default function MovieDetails() {
   const posterUrl = getImageUrl(movie.poster_path, "w500");
   const rating = movie.vote_average ? movie.vote_average.toFixed(1) : "N/A";
 
+  // Parse genres if it's a string (from database)
+  const parsedGenres = movie.genres ? (typeof movie.genres === 'string' ? JSON.parse(movie.genres) : movie.genres) : [];
+
   return (
     <div className="min-h-screen pt-16" data-testid="movie-details-page">
       {/* Hero Section with Backdrop */}
@@ -168,10 +171,10 @@ export default function MovieDetails() {
                 </span>
               </div>
             )}
-            {movie.genres && movie.genres.length > 0 && (
+            {parsedGenres.length > 0 && (
               <div className="flex items-center gap-2 text-muted-foreground">
                 <span data-testid="movie-genres">
-                  {movie.genres.map(g => g.name).join(", ")}
+                  {parsedGenres.map(g => g.name).join(", ")}
                 </span>
               </div>
             )}
@@ -305,11 +308,11 @@ export default function MovieDetails() {
               </div>
 
               {/* Genres */}
-              {movie.genres && movie.genres.length > 0 && (
+              {parsedGenres.length > 0 && (
                 <div className="pt-4 border-t border-border">
                   <div className="text-muted-foreground text-sm mb-2">Genres</div>
                   <div className="flex flex-wrap gap-2" data-testid="movie-genre-badges">
-                    {movie.genres.map((genre) => (
+                    {parsedGenres.map((genre) => (
                       <Badge key={genre.id} variant="secondary">
                         {genre.name}
                       </Badge>

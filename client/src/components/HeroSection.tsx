@@ -5,10 +5,10 @@ import { Input } from "@/components/ui/input";
 import { useLocation } from "wouter";
 
 interface HeroSectionProps {
-  onMLRecommendations: () => void;
+  onAIRecommendations: () => void;
 }
 
-export function HeroSection({ onMLRecommendations }: HeroSectionProps) {
+export function HeroSection({ onAIRecommendations }: HeroSectionProps) {
   const [, setLocation] = useLocation();
   const [searchQuery, setSearchQuery] = useState("");
 
@@ -58,12 +58,12 @@ export function HeroSection({ onMLRecommendations }: HeroSectionProps) {
           </form>
           
           <Button
-            onClick={onMLRecommendations}
+            onClick={onAIRecommendations}
             className="px-8 py-4 bg-accent hover:bg-accent/80 text-accent-foreground font-semibold rounded-full transition-all button-action whitespace-nowrap"
-            data-testid="ml-recommendations-button"
+            data-testid="ai-recommendations-button"
           >
             <Brain className="w-5 h-5 mr-2" />
-            ML-Based Recommendations
+            AI Recommendations
           </Button>
         </div>
       </div>

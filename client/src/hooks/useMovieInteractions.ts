@@ -19,7 +19,9 @@ export function useMovieInteractions() {
         // Invalidate relevant queries
         queryClient.invalidateQueries({ queryKey: ["/api/user/watched"] });
         queryClient.invalidateQueries({ queryKey: ["/api/user/watch-later"] });
-        
+        queryClient.invalidateQueries({ queryKey: ["/api/user/liked"] });
+        queryClient.invalidateQueries({ queryKey: ["/api/user/disliked"] });
+
         toast({
           title: "Success",
           description: `Movie ${action} successfully`,

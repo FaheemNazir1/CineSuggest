@@ -2,14 +2,14 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { HeroSection } from "@/components/HeroSection";
 import { MovieCarousel } from "@/components/MovieCarousel";
-import { MLRecommendationModal } from "@/components/MLRecommendationModal";
+import { AIRecommendationModal } from "@/components/AIRecommendationModal";
 import { useMovies } from "@/hooks/useMovies";
 import { useLocation } from "wouter";
 import type { TMDbMovie } from "@/types";
 
 export default function HomePage() {
   const [, setLocation] = useLocation();
-  const [showMLModal, setShowMLModal] = useState(false);
+  const [showAIModal, setShowAIModal] = useState(false);
 
   const {
     data: trendingResponse,
@@ -46,17 +46,38 @@ export default function HomePage() {
   } = useMovies.upcoming();
   const upcomingMovies = upcomingResponse?.results || [];
 
+  const {
+    data: actionResponse,
+    isLoading: actionLoading,
+    error: actionError,
+  } = useMovies.genre(28); // Action
+  const actionMovies = actionResponse?.results || [];
+
+  const {
+    data: comedyResponse,
+    isLoading: comedyLoading,
+    error: comedyError,
+  } = useMovies.genre(35); // Comedy
+  const comedyMovies = comedyResponse?.results || [];
+
+  const {
+    data: dramaResponse,
+    isLoading: dramaLoading,
+    error: dramaError,
+  } = useMovies.genre(18); // Drama
+  const dramaMovies = dramaResponse?.results || [];
+
   const handleViewAll = (category: string) => {
     setLocation(`/category/${category}`);
   };
 
-  const handleMLRecommendations = () => {
-    setShowMLModal(true);
+  const handleAIRecommendations = () => {
+    setShowAIModal(true);
   };
 
   return (
     <div className="pt-16">
-      <HeroSection onMLRecommendations={handleMLRecommendations} />
+      <HeroSection onAIRecommendations={handleAIRecommendations} />
       
       <div className="container mx-auto px-4 py-12 space-y-16">
         {/* Trending Now Section */}
@@ -93,6 +114,9 @@ export default function HomePage() {
           />
         )}
 
+        {/* Indian Movies Heading */}
+        <h2 className="text-3xl font-bold mb-6 text-left text-primary">Indian</h2>
+
         {/* Indian Cinema Section */}
         {indianLoading ? (
           <div className="text-center py-8" data-testid="indian-loading">
@@ -109,6 +133,9 @@ export default function HomePage() {
             onViewAll={() => handleViewAll("indian")}
           />
         )}
+
+        {/* International Movies Heading */}
+        <h2 className="text-3xl font-bold mb-6 text-left text-primary">International</h2>
 
         {/* International Movies Section */}
         {internationalLoading ? (
@@ -127,6 +154,9 @@ export default function HomePage() {
           />
         )}
 
+        {/* Upcoming Movies Heading */}
+        <h2 className="text-3xl font-bold mb-6 text-left text-primary">Upcoming</h2>
+
         {/* Coming Soon Section */}
         {upcomingLoading ? (
           <div className="text-center py-8" data-testid="upcoming-loading">
@@ -143,11 +173,70 @@ export default function HomePage() {
             onViewAll={() => handleViewAll("upcoming")}
           />
         )}
+
+        {/* Action Movies Heading */}
+        <h2 className="text-3xl font-bold mb-6 text-left text-primary">Action</h2>
+
+        {/* Action Movies Section */}
+        {actionLoading ? (
+          <div className="text-center py-8" data-testid="action-loading">
+            Loading action movies...
+          </div>
+        ) : actionError ? (
+          <div className="text-center py-8 text-destructive" data-testid="action-error">
+            Failed to load action movies. Please try again later.
+          </div>
+        ) : (
+          <MovieCarousel
+            title="Action Movies"
+            movies={actionMovies}
+            onViewAll={() => handleViewAll("genre/28")}
+          />
+        )}
+
+        {/* Comedy Movies Heading */}
+        <h2 className="text-3xl font-bold mb-6 text-left text-primary">Comedy</h2>
+
+        {/* Comedy Movies Section */}
+        {comedyLoading ? (
+          <div className="text-center py-8" data-testid="comedy-loading">
+            Loading comedy movies...
+          </div>
+        ) : comedyError ? (
+          <div className="text-center py-8 text-destructive" data-testid="comedy-error">
+            Failed to load comedy movies. Please try again later.
+          </div>
+        ) : (
+          <MovieCarousel
+            title="Comedy Movies"
+            movies={comedyMovies}
+            onViewAll={() => handleViewAll("genre/35")}
+          />
+        )}
+
+        {/* Drama Movies Heading */}
+
+        {/* Drama Movies Section */}
+        {dramaLoading ? (
+          <div className="text-center py-8" data-testid="drama-loading">
+            Loading drama movies...
+          </div>
+        ) : dramaError ? (
+          <div className="text-center py-8 text-destructive" data-testid="drama-error">
+            Failed to load drama movies. Please try again later.
+          </div>
+        ) : (
+          <MovieCarousel
+            title="Drama Movies"
+            movies={dramaMovies}
+            onViewAll={() => handleViewAll("genre/18")}
+          />
+        )}
       </div>
 
-      <MLRecommendationModal
-        isOpen={showMLModal}
-        onClose={() => setShowMLModal(false)}
+      <AIRecommendationModal
+        isOpen={showAIModal}
+        onClose={() => setShowAIModal(false)}
       />
     </div>
   );
